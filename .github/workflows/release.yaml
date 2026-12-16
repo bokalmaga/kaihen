@@ -27,7 +27,7 @@ jobs:
 
       - name: Build the devkit image
         run: |
-          sed -i 's|RUN dkp-pacman|RUN sed -i "/\\[options\\]/a XferCommand = /usr/bin/curl -L -C - -f -A \\"Mozilla/5.0\\" -o %o %u" /opt/devkitpro/pacman/etc/pacman.conf \&\& dkp-pacman|' ounce-devkit/Dockerfile
+          sed -i 's|RUN dkp-pacman -Sy --noconfirm devkitA64 &&|RUN sed -i "/\\[dkp-/,+1 s/^/#/" /opt/devkitpro/pacman/etc/pacman.conf \&\&|' ounce-devkit/Dockerfile
           docker build -t ounce-devkit ounce-devkit
           rm -rf ounce-devkit
           docker run --rm ounce-devkit dkp-pacman -Q libounce ouncevk libkaihen > devkit-packages.txt
