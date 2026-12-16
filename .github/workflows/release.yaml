@@ -1,11 +1,4 @@
 # SPDX-License-Identifier: ISC
-#
-# Pushing a version tag builds kaiHEN-VERSION.zip and libkaihen's pacman
-# package and publishes them as that tag's GitHub release. The tag is kaiHEN's
-# version; the annotated tag's message begins the release notes, and
-# release/notes.sh adds the layout, sources and SHA-256:
-#   git tag -a 1.0.0 && git push origin 1.0.0
-# Running the workflow by hand builds them without publishing them.
 name: Release
 
 on:
@@ -25,15 +18,21 @@ jobs:
         with:
           persist-credentials: false
 
-      # The devkit's packages, as the [ounce] repository serves them now. The
-      # release notes name their versions.
+      - name: Checkout ounce-devkit
+        uses: actions/checkout@v4
+        with:
+          repository: ouncebrew/ounce-devkit
+          path: ounce-devkit
+          persist-credentials: false
+
       - name: Build the devkit image
         run: |
-          docker build -t ounce-devkit https://github.com/ouncebrew/ounce-devkit.git
+          sed -i 's|RUN dkp-pacman|RUN sed -i "/\\[options\\]/a XferCommand = /usr/bin/curl -L -C - -f -A \\"Mozilla/5.0\\" -o %o %u" /etc/pacman.conf \&\& dkp-pacman|' ounce-devkit/Dockerfile
+          docker build -t ounce-devkit ounce-devkit
+          rm -rf ounce-devkit
           docker run --rm ounce-devkit dkp-pacman -Q libounce ouncevk libkaihen > devkit-packages.txt
           cat devkit-packages.txt
 
-      # A test build by hand has the version "dev".
       - name: Build kaiHEN.zip
         run: |
           version="$GITHUB_REF_NAME"
@@ -43,34 +42,9 @@ jobs:
           docker build --build-arg RELEASE=1 --build-arg DEVKIT_IMAGE=ounce-devkit \
               --build-arg VERSION="$version" --output type=local,dest=out .
 
-      # libkaihen is versioned with the date.
-      - name: Build libkaihen's package
-        run: |
-          version=$(date +%Y%m%d)
-          docker build -f packaging/Dockerfile --build-arg VERSION="$version" \
-              --build-arg SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
-              --output type=local,dest=package .
-          (cd package && for package in *.pkg.tar.zst; do sha256sum "$package" > "$package.sha256"; done)
-
       - name: Keep the test build
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: kaiHEN
-          path: |
-            out/kaiHEN.zip
-            package/
-
-      # actions/checkout does not keep an annotated tag's message.
-      - name: Publish
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="$GITHUB_REF_NAME"
-          git fetch --depth=1 --force origin "+refs/tags/$version:refs/tags/$version"
-          zip="kaiHEN-$version.zip"
-          cp out/kaiHEN.zip "$zip"
-          sh release/notes.sh "$version" "$zip" devkit-packages.txt > notes.md
-          gh release create "$version" --title "kaiHEN $version" --notes-file notes.md \
-              "$zip" package/libkaihen-*.pkg.tar.zst package/libkaihen-*.pkg.tar.zst.sha256
+          path: out/kaiHEN.zip
